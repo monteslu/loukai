@@ -8,17 +8,17 @@ import { log } from '../logger.js';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import { LLM_DEFAULTS } from '../../shared/defaults.js';
+import { LLM_DEFAULTS, isValidLlmTimeout } from '../../shared/defaults.js';
 
-/**
- * Get LLM provider instance based on settings
- */
-// Hard cap on any single LLM request. Without this the SDKs wait up to 10 MINUTES
-// (with retries on top), and a wedged endpoint — classically LM Studio running with no
-// model loaded, which accepts the request and never answers — stalled the whole
-// creation/save job with no visible error. On timeout the callers' try/catch keeps the
-// uncorrected lyrics and the job proceeds.
-const LLM_TIMEOUT_MS = 60_000;
+// Keep a finite per-attempt limit even for old or malformed settings. A local
+// server with no model loaded can accept requests without ever replying.
+function timeoutMinutes(value) {
+  return isValidLlmTimeout(value) ? value : LLM_DEFAULTS.timeoutMinutes;
+}
+
+function timeoutMs(settings) {
+  return timeoutMinutes(settings.timeoutMinutes) * 60_000;
+}
 
 function getLLMProvider(settings) {
   const { provider, apiKey, baseUrl } = settings;
@@ -26,11 +26,11 @@ function getLLMProvider(settings) {
   switch (provider) {
     case 'anthropic':
       if (!apiKey) throw new Error('Anthropic API key required');
-      return new Anthropic({ apiKey, timeout: LLM_TIMEOUT_MS, maxRetries: 1 });
+      return new Anthropic({ apiKey, timeout: timeoutMs(settings), maxRetries: 1 });
 
     case 'openai':
       if (!apiKey) throw new Error('OpenAI API key required');
-      return new OpenAI({ apiKey, timeout: LLM_TIMEOUT_MS, maxRetries: 1 });
+      return new OpenAI({ apiKey, timeout: timeoutMs(settings), maxRetries: 1 });
 
     case 'gemini':
       if (!apiKey) throw new Error('Gemini API key required');
@@ -41,7 +41,7 @@ function getLLMProvider(settings) {
       return new OpenAI({
         apiKey: 'lm-studio', // dummy key
         baseURL: baseUrl || 'http://localhost:1234/v1',
-        timeout: LLM_TIMEOUT_MS,
+        timeout: timeoutMs(settings),
         maxRetries: 1,
       });
 
@@ -122,7 +122,9 @@ export async function correctLyrics(whisperOutput, referenceLyrics, settings) {
         corrections: [],
         missing_lines: [],
         failed: true,
-        error: error.message,
+        error: /timed? ?out/i.test(error.message)
+          ? `${error.message} Try increasing the request timeout in Creator Settings under LLM correction settings.`
+          : error.message,
         provider: settings.provider,
         model: settings.model,
       },
@@ -193,7 +195,7 @@ IMPORTANT ABOUT MISSING LINES:
   // Call appropriate API. Log BEFORE the request so a hang is visible in the job
   // console as "calling … " with no reply (previously the job just went silent).
   log(
-    `🤖 Calling ${providerType} (${model || 'default model'}), timeout ${LLM_TIMEOUT_MS / 1000}s …`
+    `🤖 Calling ${providerType} (${model || 'default model'}), timeout ${timeoutMs(settings) / 1000}s …`
   );
   if (providerType === 'anthropic') {
     const response = await provider.messages.create({
@@ -218,7 +220,7 @@ IMPORTANT ABOUT MISSING LINES:
   } else if (providerType === 'gemini') {
     const genModel = provider.getGenerativeModel(
       { model: model || 'gemini-2.0-flash-exp' },
-      { timeout: LLM_TIMEOUT_MS } // per-request cap (the Gemini client has no constructor timeout)
+      { timeout: timeoutMs(settings) } // per-request cap (the Gemini client has no constructor timeout)
     );
     const result = await genModel.generateContent({
       contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
@@ -337,6 +339,7 @@ export function getLLMSettingsRaw(settingsManager) {
   const apiKey = llmConfig.apiKey || LLM_DEFAULTS.apiKey;
 
   return {
+    timeoutMinutes: timeoutMinutes(llmConfig.timeoutMinutes),
     enabled: llmConfig.enabled ?? LLM_DEFAULTS.enabled,
     provider: llmConfig.provider || LLM_DEFAULTS.provider,
     model: llmConfig.model || getDefaultModel(llmConfig.provider),
@@ -386,6 +389,10 @@ export function resolveRuntimeSettings(settingsManager, settings) {
  */
 export function saveLLMSettings(settingsManager, llmSettings) {
   const next = { ...llmSettings };
+  // Older clients may save settings without sending the timeout.
+  next.timeoutMinutes = timeoutMinutes(
+    next.timeoutMinutes ?? settingsManager.get('creator.llm', {}).timeoutMinutes
+  );
   delete next.hasApiKey; // renderer-only helper field, not real config
 
   if (isMaskedApiKey(next.apiKey)) {
@@ -431,7 +438,10 @@ export async function testLLMConnection(settings) {
         messages: [{ role: 'user', content: testPrompt }],
       });
     } else if (settings.provider === 'gemini') {
-      const genModel = provider.getGenerativeModel({ model: settings.model });
+      const genModel = provider.getGenerativeModel(
+        { model: settings.model },
+        { timeout: timeoutMs(settings) }
+      );
       await genModel.generateContent(testPrompt);
     }
 

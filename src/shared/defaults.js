@@ -69,7 +69,14 @@ export const SERVER_DEFAULTS = {
   kioskEnabled: false,
 };
 
+export const MAX_LLM_TIMEOUT_MINUTES = 60;
+
+export function isValidLlmTimeout(minutes) {
+  return Number.isInteger(minutes) && minutes >= 1 && minutes <= MAX_LLM_TIMEOUT_MINUTES;
+}
+
 export const LLM_DEFAULTS = {
+  timeoutMinutes: 5,
   enabled: true,
   provider: 'lmstudio',
   model: '',

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { LLM_DEFAULTS, MAX_LLM_TIMEOUT_MINUTES, isValidLlmTimeout } from '../defaults.js';
 import * as StemExtractor from 'stem-mp4/extractor';
 import {
   WHISPER_MODELS,
@@ -89,13 +90,8 @@ export default function WebGpuCreatorPanel() {
   const [llmStats, setLlmStats] = useState(null);
   // LLM settings (powers correction). Loaded from backend on mount; saved/tested
   // via the same dual-path (IPC in Electron, REST in web admin).
-  const [llmSettings, setLlmSettings] = useState({
-    enabled: true,
-    provider: 'lmstudio',
-    model: '',
-    apiKey: '',
-    baseUrl: 'http://localhost:1234/v1',
-  });
+  const [llmSettings, setLlmSettings] = useState(LLM_DEFAULTS);
+  const timeoutValid = isValidLlmTimeout(llmSettings.timeoutMinutes);
   const [showLlm, setShowLlm] = useState(false);
   const [llmTest, setLlmTest] = useState(null);
   const fileRef = useRef(null);
@@ -378,12 +374,13 @@ export default function WebGpuCreatorPanel() {
       const api = window.kaiAPI?.creator;
       if (api?.saveLLMSettings) await api.saveLLMSettings(llmSettings);
       else {
-        await fetch('/admin/creator/llm-settings', {
+        const response = await fetch('/admin/creator/llm-settings', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(llmSettings),
           credentials: 'include',
         });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
       }
       log('LLM settings saved');
     } catch (e) {
@@ -1086,6 +1083,33 @@ export default function WebGpuCreatorPanel() {
                       className="mt-0.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1 font-mono"
                     />
                   </label>
+                  <label className="flex flex-col text-xs text-gray-600 dark:text-gray-400">
+                    Request timeout (minutes)
+                    <input
+                      type="number"
+                      min={1}
+                      max={MAX_LLM_TIMEOUT_MINUTES}
+                      step={1}
+                      required
+                      value={llmSettings.timeoutMinutes}
+                      aria-invalid={!timeoutValid}
+                      aria-describedby="llm-timeout-help"
+                      onChange={(e) => {
+                        const minutes = e.target.valueAsNumber;
+                        setLlmSettings((p) => ({
+                          ...p,
+                          timeoutMinutes: Number.isNaN(minutes) ? '' : minutes,
+                        }));
+                        setLlmTest(null);
+                      }}
+                      className="mt-0.5 w-24 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1"
+                    />
+                  </label>
+                  <p id="llm-timeout-help" className="text-xs text-gray-600 dark:text-gray-400">
+                    {timeoutValid
+                      ? `Default is ${LLM_DEFAULTS.timeoutMinutes} minutes per attempt. Try 10 for a slow local model. Retries can take longer.`
+                      : `Enter a whole number from 1 to ${MAX_LLM_TIMEOUT_MINUTES}.`}
+                  </p>
                   {llmSettings.provider !== 'lmstudio' && (
                     <label className="flex flex-col text-xs text-gray-600 dark:text-gray-400">
                       API key
@@ -1101,6 +1125,7 @@ export default function WebGpuCreatorPanel() {
                     <button
                       type="button"
                       onClick={saveLlmSettings}
+                      disabled={!timeoutValid}
                       className="px-3 py-1 rounded bg-gray-200 dark:bg-gray-700 text-xs hover:bg-gray-300 dark:hover:bg-gray-600"
                     >
                       Save
@@ -1108,7 +1133,7 @@ export default function WebGpuCreatorPanel() {
                     <button
                       type="button"
                       onClick={testLlm}
-                      disabled={llmTest?.testing}
+                      disabled={!timeoutValid || llmTest?.testing}
                       className="px-3 py-1 rounded bg-gray-200 dark:bg-gray-700 text-xs hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-50"
                     >
                       {llmTest?.testing ? 'Testing…' : 'Test connection'}
