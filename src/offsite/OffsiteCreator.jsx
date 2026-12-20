@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 // Browser-safe submodules only (the 'stem-mp4' barrel pulls in the Node-only reader).
 // These deep paths are aliased to the package's writer.js / atoms.js in vite.config.js.
+import StemPreview from './StemPreview.jsx';
 import StemMp4Writer from 'stem-mp4/writer';
 import * as Atoms from 'stem-mp4/atoms';
 import {
@@ -24,7 +25,7 @@ import {
 } from '../shared/components/creatorUi.jsx';
 
 /**
- * Offsite WebGPU creator (karaoke-creator.loukai.com). A STANDALONE static app: it runs
+ * Offsite WebGPU creator (creator.loukai.com). A STANDALONE static app: it runs
  * the SAME compute engine as the loukai desktop creator (createKaraoke + creatorLibs),
  * but with no Node backend — so instead of POSTing stems to a server, it muxes the
  * .stem.mp4 IN THE BROWSER (StemMp4Writer returns a buffer) and offers it as a download.
@@ -53,7 +54,7 @@ export default function OffsiteCreator() {
   const [songTitle, setSongTitle] = useState('');
   const [songArtist, setSongArtist] = useState('');
   const [downloadUrl, setDownloadUrl] = useState(null);
-  const [downloadName, setDownloadName] = useState('');
+  const [output, setOutput] = useState(null);
   // Settings (subset of the in-app creator — sane defaults; this audience is casual).
   const [asrModel, setAsrModel] = useState('onnx-community/whisper-large-v3-turbo_timestamped');
   const [demucsModel, setDemucsModel] = useState('htdemucs');
@@ -75,7 +76,7 @@ export default function OffsiteCreator() {
   }, []);
 
   useEffect(() => {
-    logEnd.current?.scrollIntoView({ behavior: 'smooth' });
+    if (logEnd.current) logEnd.current.scrollTop = logEnd.current.scrollHeight;
   }, [logLines]);
 
   // Revoke any object URL when it changes/unmounts (avoid leaking blobs).
@@ -110,8 +111,19 @@ export default function OffsiteCreator() {
   function onFileSelect(dropped = null) {
     const file = dropped || fileRef.current?.files?.[0];
     if (!file) return;
+    if (/\.stem\.mp4$/i.test(file.name)) {
+      selectedFileRef.current = null;
+      setFileName('');
+      setLyrics([]);
+      setError(null);
+      setOutput(file);
+      setDownloadUrl(URL.createObjectURL(file));
+      setStatus('done');
+      return;
+    }
     selectedFileRef.current = file;
     setFileName(file.name);
+    setOutput(null);
     setDownloadUrl(null);
     setError(null);
     setStatus('idle');
@@ -119,15 +131,9 @@ export default function OffsiteCreator() {
     // Prefill title/artist from "Artist - Title.ext".
     const base = file.name.replace(/\.[^.]+$/, '');
     const dash = base.match(/^(.+?)\s*-\s*(.+)$/);
-    if (dash) {
-      setArtistIfEmpty(dash[1].trim());
-      setTitleIfEmpty(dash[2].trim());
-    } else {
-      setTitleIfEmpty(base);
-    }
+    setSongArtist(dash ? dash[1].trim() : '');
+    setSongTitle(dash ? dash[2].trim() : base);
   }
-  const setTitleIfEmpty = (v) => setSongTitle((cur) => cur || v);
-  const setArtistIfEmpty = (v) => setSongArtist((cur) => cur || v);
 
   function onDrop(e) {
     e.preventDefault();
@@ -143,6 +149,7 @@ export default function OffsiteCreator() {
     setError(null);
     setLyrics([]);
     setStemProgress({});
+    setOutput(null);
     setDownloadUrl(null);
     try {
       log(`decoding ${file.name} …`);
@@ -215,9 +222,9 @@ export default function OffsiteCreator() {
 
       const safe = (artist ? `${artist} - ${title}` : title).replace(/[<>:"/\\|?*]/g, '_');
       const name = `${safe}.stem.mp4`;
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
-      setDownloadUrl(url);
-      setDownloadName(name);
+      const outputFile = new File([bytes], name, { type: 'audio/mp4' });
+      setOutput(outputFile);
+      setDownloadUrl(URL.createObjectURL(outputFile));
       setStatus('done');
       log(
         `✅ done — ${name} (${(bytes.length / 1e6).toFixed(1)} MB). Download + import into Loukai.`
@@ -239,8 +246,7 @@ export default function OffsiteCreator() {
           <div>
             <h1 className="text-2xl font-bold">Loukai Karaoke Creator ⚡</h1>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-              Make a karaoke file in your browser — runs entirely on your device. Download it, then
-              import into Loukai.
+              Create a karaoke file on your device, or open a .stem.mp4 to play it here.
             </p>
           </div>
           <span
@@ -281,7 +287,7 @@ export default function OffsiteCreator() {
             {fileName || 'Drop an audio file here, or click to browse'}
           </div>
           <div className="text-xs text-gray-500 dark:text-gray-400">
-            mp3 · wav · flac · m4a · mp4
+            mp3 · wav · flac · m4a · mp4 · .stem.mp4
           </div>
           <input
             ref={fileRef}
@@ -289,102 +295,124 @@ export default function OffsiteCreator() {
             accept=".mp3,.wav,.flac,.ogg,.m4a,.aac,.mp4,.mkv,.mov,.webm"
             className="hidden"
             disabled={busy}
-            onChange={() => onFileSelect()}
+            onChange={(e) => {
+              onFileSelect();
+              e.target.value = '';
+            }}
           />
         </label>
 
-        {/* Title / Artist */}
-        <div className={`${STYLES.card} grid grid-cols-1 sm:grid-cols-2 gap-2`}>
-          <label className={STYLES.label}>
-            Title
-            <input
-              type="text"
-              value={songTitle}
-              onChange={(e) => setSongTitle(e.target.value)}
-              disabled={busy}
-              placeholder="Song title"
-              className={STYLES.input}
-            />
-          </label>
-          <label className={STYLES.label}>
-            Artist
-            <input
-              type="text"
-              value={songArtist}
-              onChange={(e) => setSongArtist(e.target.value)}
-              disabled={busy}
-              placeholder="Artist"
-              className={STYLES.input}
-            />
-          </label>
-        </div>
-
-        {/* Settings (compact) */}
-        <details className={STYLES.card}>
-          <summary className="cursor-pointer font-medium">Settings</summary>
-          <div className="mt-3 flex flex-col gap-3 text-sm">
-            <label>
-              Separation model:
-              <select
-                className="ml-2 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1"
-                value={demucsModel}
-                onChange={(e) => setDemucsModel(e.target.value)}
-                disabled={busy}
-              >
-                {DEMUCS_MODELS.filter((m) => m.kind !== 'ft').map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Transcription model:
-              <select
-                className="ml-2 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1"
-                value={asrModel}
-                onChange={(e) => setAsrModel(e.target.value)}
-                disabled={busy}
-              >
-                {WHISPER_MODELS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Language:
-              <select
-                className="ml-2 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1"
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-                disabled={busy}
-              >
-                <option value="auto">Auto-detect</option>
-                {WHISPER_LANGUAGES.map(([code, label]) => (
-                  <option key={code} value={code}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={enableCrepe}
-                onChange={(e) => setEnableCrepe(e.target.checked)}
-                disabled={busy}
-              />
-              Detect pitch + musical key
-            </label>
+        {status === 'done' && downloadUrl && output && (
+          <div className={`${STYLES.card} flex flex-col gap-3`}>
+            <div className="text-lg font-semibold text-green-700 dark:text-green-400">
+              <span className="break-all">{output.name}</span>
+            </div>
+            <a href={downloadUrl} download={output.name} className={STYLES.btnPrimary}>
+              Download .stem.mp4
+            </a>
+            <StemPreview key={downloadUrl} file={output} url={downloadUrl} />
+            <p className="text-sm text-gray-600 dark:text-gray-400">
+              Open Loukai → web admin → <strong>Create</strong> tab →{' '}
+              <strong>Import a .stem.mp4</strong>, and choose this file to add it to your library.
+            </p>
           </div>
-        </details>
+        )}
 
-        <button onClick={run} disabled={busy || !fileName} className={STYLES.btnPrimary}>
-          {busy ? 'Working…' : 'Create Karaoke ⚡'}
-        </button>
+        {(!output || fileName) && (
+          <>
+            {/* Title / Artist */}
+            <div className={`${STYLES.card} grid grid-cols-1 sm:grid-cols-2 gap-2`}>
+              <label className={STYLES.label}>
+                Title
+                <input
+                  type="text"
+                  value={songTitle}
+                  onChange={(e) => setSongTitle(e.target.value)}
+                  disabled={busy}
+                  placeholder="Song title"
+                  className={STYLES.input}
+                />
+              </label>
+              <label className={STYLES.label}>
+                Artist
+                <input
+                  type="text"
+                  value={songArtist}
+                  onChange={(e) => setSongArtist(e.target.value)}
+                  disabled={busy}
+                  placeholder="Artist"
+                  className={STYLES.input}
+                />
+              </label>
+            </div>
 
+            {/* Settings (compact) */}
+            <details className={STYLES.card}>
+              <summary className="cursor-pointer font-medium">Settings</summary>
+              <div className="mt-3 flex flex-col gap-3 text-sm">
+                <label>
+                  Separation model:
+                  <select
+                    className="ml-2 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1"
+                    value={demucsModel}
+                    onChange={(e) => setDemucsModel(e.target.value)}
+                    disabled={busy}
+                  >
+                    {DEMUCS_MODELS.filter((m) => m.kind !== 'ft').map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Transcription model:
+                  <select
+                    className="ml-2 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1"
+                    value={asrModel}
+                    onChange={(e) => setAsrModel(e.target.value)}
+                    disabled={busy}
+                  >
+                    {WHISPER_MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Language:
+                  <select
+                    className="ml-2 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1"
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    disabled={busy}
+                  >
+                    <option value="auto">Auto-detect</option>
+                    {WHISPER_LANGUAGES.map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={enableCrepe}
+                    onChange={(e) => setEnableCrepe(e.target.checked)}
+                    disabled={busy}
+                  />
+                  Detect pitch + musical key
+                </label>
+              </div>
+            </details>
+
+            <button onClick={run} disabled={busy || !fileName} className={STYLES.btnPrimary}>
+              {busy ? 'Working…' : 'Create Karaoke ⚡'}
+            </button>
+          </>
+        )}
         {busy && (
           <div className={STYLES.card}>
             {status === 'separating' && (
@@ -411,21 +439,6 @@ export default function OffsiteCreator() {
           </div>
         )}
 
-        {status === 'done' && downloadUrl && (
-          <div className={`${STYLES.card} flex flex-col gap-3`}>
-            <div className="text-lg font-semibold text-green-700 dark:text-green-400">
-              ✅ Karaoke file ready
-            </div>
-            <a href={downloadUrl} download={downloadName} className={STYLES.btnPrimary}>
-              ⬇️ Download {downloadName}
-            </a>
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              Open Loukai → web admin → <strong>Create</strong> tab →{' '}
-              <strong>Import a .stem.mp4</strong>, and choose this file to add it to your library.
-            </p>
-          </div>
-        )}
-
         {lyrics.length > 0 && (
           <div className={`${STYLES.card} max-h-72 overflow-auto`}>
             <h3 className={STYLES.sectionTitle}>Lyrics</h3>
@@ -443,13 +456,15 @@ export default function OffsiteCreator() {
         )}
 
         {logLines.length > 0 && (
-          <div className="rounded-lg bg-gray-900 text-gray-100 p-3 text-xs font-mono h-40 overflow-auto">
+          <div
+            ref={logEnd}
+            className="rounded-lg bg-gray-900 text-gray-100 p-3 text-xs font-mono h-40 overflow-auto"
+          >
             {logLines.map((l, i) => (
               <div key={i} className="whitespace-pre-wrap break-all">
                 {l}
               </div>
             ))}
-            <div ref={logEnd} />
           </div>
         )}
 

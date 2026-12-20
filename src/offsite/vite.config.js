@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /**
- * Offsite WebGPU creator (karaoke-creator.loukai.com). A standalone static build of the
+ * Offsite WebGPU creator (creator.loukai.com). A standalone static build of the
  * shared createKaraoke engine — no Node backend. Deployed to an HTTPS host (secure
  * context required for WebGPU). The host must ALSO serve the runtime assets the engine
  * fetches same-origin: /webgpu-assets/* (ORT, demucs, transformers.js, crepe, ffmpeg

@@ -80,6 +80,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      'stem-mp4/atoms': path.resolve(__dirname, 'node_modules/stem-mp4/src/atoms.js'),
       '@': path.resolve(__dirname, './src'),
       '@shared': path.resolve(__dirname, './src/shared'),
       '@renderer': path.resolve(__dirname, './src/renderer'),
