@@ -93,3 +93,22 @@ it('auditions both ranges without edits, applies on request and undoes exactly',
   fireEvent.click(screen.getByText(/Undo last/));
   expect(update.mock.calls[1][1]).toBe(line);
 });
+
+it('looks past a previous line tail in editor review but protects an isolated first word', () => {
+  const lines = [
+    { text: 'previous', start: 0, end: 3 },
+    { text: 'next line', start: 3, end: 7 },
+  ];
+  const rms = new Float32Array(100).fill(1, 0, 32).fill(1, 38, 70);
+  const review = () => reviewTiming(lines, { ...profile, rms }).find((c) => c.index === 1);
+  expect(review().after.start).toBe(3.8);
+  rms.fill(0, 24, 30);
+  expect(review()).toBeUndefined();
+  rms.fill(1, 24, 35);
+  expect(review()).toBeUndefined();
+});
+
+it('does not extend the final line far into sustained trailing audio', () => {
+  const rms = new Float32Array(100).fill(1, 10, 86);
+  expect(reviewTiming([{ start: 1, end: 7, text: 'final line' }], { ...profile, rms })).toEqual([]);
+});

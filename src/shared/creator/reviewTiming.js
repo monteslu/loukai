@@ -51,7 +51,7 @@ export function reviewTiming(lines, profile) {
         l.text?.trim()
     )
     .sort((a, b) => a.start - b.start);
-  const aligned = alignPhraseEdges(sorted, profile.rms, profile);
+  const aligned = alignPhraseEdges(sorted, profile.rms, { ...profile, reviewStarts: true });
   const suggestions = [];
   let previousEnd = 0;
   sorted.forEach((line, i) => {
@@ -66,7 +66,10 @@ export function reviewTiming(lines, profile) {
       line.singer === 'duet'
     )
       return;
-    const { start, end } = aligned[i];
+    const { start } = aligned[i];
+    // A final sustained fade can be reverb or accompaniment bleed.
+    const end =
+      i === sorted.length - 1 && aligned[i].end > line.end + 1 ? line.end : aligned[i].end;
     if (Math.max(Math.abs(start - line.start), Math.abs(end - line.end)) < 0.25) return;
     const original = lines[line.index];
     const updated = { ...original, start, end };
