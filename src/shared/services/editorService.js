@@ -141,12 +141,11 @@ async function saveM4ASong(path, updates) {
     audio: {
       timing: {
         offsetSec: existingKara.timing?.offset_sec || 0,
-        encoderDelaySamples: existingKara.timing?.encoder_delay_samples || 0,
       },
     },
     features: { tempo: existingKara.meter || null },
     singers: existingKara.singers || [],
-    meta: existingKara.meta?.corrections ? { corrections: existingKara.meta.corrections } : {},
+    meta: existingKara.meta,
     tags: existingKara.tags || [],
     // Chord track (#93): an edited track from the caller wins; otherwise keep
     // whatever the file already had.
@@ -162,9 +161,7 @@ async function saveM4ASong(path, updates) {
   if (metadata.rejections !== undefined || metadata.suggestions !== undefined) {
     const updatedMeta = { ...(dataToSave.meta || {}) };
 
-    if (!updatedMeta.corrections) {
-      updatedMeta.corrections = {};
-    }
+    updatedMeta.corrections = { ...updatedMeta.corrections };
 
     if (metadata.rejections !== undefined) {
       updatedMeta.corrections.rejected = metadata.rejections.map((r) => ({
@@ -195,27 +192,28 @@ async function saveM4ASong(path, updates) {
   // Prepare kara data structure for stem-mp4
   // Note: Audio sources are read from the NI Stems 'stem' atom, not stored in kara
   const karaData = {
-    // Timing information
+    // Keep profile, presets, format version and unedited extension fields.
+    ...existingKara,
     timing: {
+      ...existingKara.timing,
       offset_sec: dataToSave.audio?.timing?.offsetSec || 0,
-      encoder_delay_samples: dataToSave.audio?.timing?.encoderDelaySamples || 0,
     },
 
     // Tags for filtering (e.g., 'edited', 'ai_corrected')
     tags: dataToSave.tags || [],
 
-    // Chord track (#93): pass through so an editor save never strips it
-    ...(((dataToSave.chords ?? existingKara?.chords)?.length ?? 0) > 0 && {
-      chords: dataToSave.chords ?? existingKara.chords,
-    }),
+    // An explicit empty track clears the old chords.
+    chords: dataToSave.chords,
 
     // Lyrics (lines) - preserves word-level timing if present
     lines: (dataToSave.lyrics || []).map((line) => ({
-      start: line.start || line.startTimeSec || 0,
-      end: line.end || line.endTimeSec || 0,
+      start: line.start ?? line.startTimeSec ?? 0,
+      end: line.end ?? line.endTimeSec ?? 0,
       text: line.text || '',
       ...(line.disabled && { disabled: true }),
       ...(line.singer && { singer: line.singer }),
+      ...(line.backup === true && !line.singer && { backup: true }),
+      ...(line.word_timing && { word_timing: line.word_timing }),
       ...(line.words && { words: line.words }),
     })),
 
@@ -232,7 +230,7 @@ async function saveM4ASong(path, updates) {
 
     // Optional: corrections metadata
     ...(dataToSave.meta?.corrections && {
-      meta: { corrections: dataToSave.meta.corrections },
+      meta: dataToSave.meta,
     }),
   };
 
