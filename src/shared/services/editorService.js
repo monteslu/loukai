@@ -119,7 +119,6 @@ async function saveM4ASong(path, updates) {
     year: mmData.common?.year || null,
     genre: mmData.common?.genre ? mmData.common.genre[0] : '',
     key: existingKey,
-    tempo: existingKara.meter?.bpm || 120,
   };
   if (metadata.title !== undefined) updatedMetadata.title = metadata.title;
   if (metadata.artist !== undefined) updatedMetadata.artist = metadata.artist;
@@ -244,14 +243,14 @@ async function saveM4ASong(path, updates) {
 
   let outBuffer = Atoms.writeKaraAtomBuffer(fileBuffer, karaData);
 
-  // Standard MP4 metadata atoms (title, artist, album, year, genre, BPM)
+  // Leave tmpo untouched. A lyrics edit must never replace a DJ tempo tag
+  // with the playback default or a separately measured karaoke meter.
   const standardMetadata = {
     title: updatedMetadata.title,
     artist: updatedMetadata.artist,
     album: updatedMetadata.album,
     year: updatedMetadata.year,
     genre: updatedMetadata.genre,
-    tempo: updatedMetadata.tempo,
   };
   outBuffer = Atoms.addStandardMetadataBuffer(outBuffer, standardMetadata);
 

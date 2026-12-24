@@ -142,7 +142,7 @@ class M4ALoader {
         album: mmData.common?.album || '',
         duration: mmData.format?.duration || 0,
         key: musicalKey,
-        tempo: karaData.meter?.bpm || 120,
+        tempo: karaData.meter?.bpm || mmData.common?.bpm || 120,
         genre: mmData.common?.genre ? mmData.common.genre[0] : '',
         year: mmData.common?.year || null,
       };

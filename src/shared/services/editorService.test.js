@@ -211,6 +211,19 @@ describe('editorService', () => {
       );
     });
 
+    it.each([128, undefined])(
+      'leaves the standard BPM tag (%s) alone on lyric edits',
+      async (bpm) => {
+        parseBuffer.mockResolvedValueOnce({ common: { bpm }, native: {} });
+        await editorService.saveSong('/music/test.m4a', {
+          format: 'stem-mp4',
+          metadata: {},
+          lyrics: [{ start: 1, end: 3, text: 'Test' }],
+        });
+        expect(Atoms.addStandardMetadataBuffer.mock.calls[0][1]).not.toHaveProperty('tempo');
+      }
+    );
+
     it('should save lyrics updates', async () => {
       const newLyrics = [
         { start: 0, end: 2, text: 'Updated Line 1' },
