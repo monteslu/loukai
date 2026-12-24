@@ -127,3 +127,26 @@ describe('KaraokeRenderer intro with leading backup lines', () => {
     expect(renderer.drawActiveLines).toHaveBeenCalledWith(1280, 720, true);
   });
 });
+
+it('uses relative MP4 word timings and preserves simultaneous starts at zero', () => {
+  const r = Object.create(KaraokeRenderer.prototype);
+  const lines = r.parseLyricsData([
+    { start: 0, end: 1, text: 'first', singer: 'backup' },
+    { start: 0, end: 2, text: 'second' },
+    {
+      start: 10,
+      end: 15,
+      text: 'test phrase',
+      words: {
+        timings: [
+          [0, 0.5],
+          [3, 5],
+        ],
+      },
+    },
+    { start: 20, end: 25, text: 'edited phrase', words: { timings: [[0, 1]] } },
+  ]);
+  expect(lines[1].startTime).toBe(0);
+  expect(lines[2].words[1]).toEqual({ text: 'phrase', startTime: 13, endTime: 15 });
+  expect(lines[3].words[1].startTime).toBe(22.5);
+});

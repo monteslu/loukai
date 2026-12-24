@@ -206,3 +206,54 @@ export function snapToVocalEnergy(lines, rms, opts) {
   }
   return out;
 }
+
+// A longer move needs stronger evidence than the local half-second snap.
+// Follow the voice already inside this line out to a sustained pause.
+// Never jump across a pause to a different phrase, or borrow a neighbour's audio.
+export function alignPhraseEdges(lines, rms, { hopSec, silentFrac, duration }) {
+  let peak = 0;
+  for (const v of rms) peak = Math.max(peak, v);
+  if (!peak || !lines.length) return lines;
+  const threshold = peak * silentFrac;
+  // A single quiet 100 ms bin inside a note can be a consonant. Isolated
+  // spikes in a pause are not reliable evidence of another phrase.
+  const above = (i) => rms[i] > threshold;
+  const voiced = (i) => (above(i) ? above(i - 1) || above(i + 1) : above(i - 1) && above(i + 1));
+  const maxShift = 2.5;
+  const limit = Math.round(maxShift / hopSec);
+  const pause = Math.ceil(0.7 / hopSec);
+  const sustain = Math.ceil(0.3 / hopSec);
+
+  // Scan from the predicted edge into the line to find supporting audio.
+  // Use the same logic backwards for releases. Indices refer to whole RMS bins.
+  function edge(time, opposite, step, bound) {
+    const from = Math.round(time / hopSec) - (step < 0 ? 1 : 0);
+    const inside = (i) => i >= 0 && i < rms.length;
+    let i = from;
+    while (inside(i) && !voiced(i) && Math.abs(i - from) < limit) i += step;
+    if (!inside(i) || !voiced(i)) return time;
+    for (let j = 0; j < sustain; j++) {
+      const k = i + j * step;
+      if (!voiced(k) || ((k + 0.5) * hopSec - opposite) * step >= 0) return time;
+    }
+
+    // Only extend through continuous singing. A breath or another attack
+    // close to this edge is ambiguous, so leave it to the local pass.
+    while (voiced(i - step) && Math.abs(i - from) < limit) i -= step;
+    for (let j = 1; j <= pause; j++) if (voiced(i - j * step)) return time;
+    const candidate = Math.min(duration, (i + (step < 0 ? 1 : 0)) * hopSec);
+    if ((candidate - bound) * step < -1e-6 || Math.abs(candidate - time) > maxShift + 1e-6)
+      return time;
+    return Number(candidate.toFixed(3));
+  }
+
+  return lines.map((line, i) => {
+    const start = edge(line.start, line.end, 1, lines[i - 1]?.end ?? 0);
+    const end = edge(line.end, line.start, -1, lines[i + 1]?.start ?? duration);
+    // Avoid shortening a valid line into a fragment that the junk filter drops.
+    const count = line.text.trim().split(/\s+/).length;
+    if (end - start < Math.max(1, count / 8)) return line;
+    if (count > 1 && end - start > 3 * count && end - start > line.end - line.start) return line;
+    return { ...line, start, end };
+  });
+}
