@@ -210,7 +210,11 @@ export function snapToVocalEnergy(lines, rms, opts) {
 // A longer move needs stronger evidence than the local half-second snap.
 // Follow the voice already inside this line out to a sustained pause.
 // Never jump across a pause to a different phrase, or borrow a neighbour's audio.
-export function alignPhraseEdges(lines, rms, { hopSec, silentFrac, duration }) {
+export function alignPhraseEdges(
+  lines,
+  rms,
+  { hopSec, silentFrac, duration, reviewStarts = false }
+) {
   let peak = 0;
   for (const v of rms) peak = Math.max(peak, v);
   if (!peak || !lines.length) return lines;
@@ -229,6 +233,27 @@ export function alignPhraseEdges(lines, rms, { hopSec, silentFrac, duration }) {
   function edge(time, opposite, step, bound) {
     const from = Math.round(time / hopSec) - (step < 0 ? 1 : 0);
     const inside = (i) => i >= 0 && i < rms.length;
+    // In editor review a shared boundary may land in the fading tail of
+    // the previous line. Look past a short tail only for adjacent lines.
+    if (
+      reviewStarts &&
+      step === 1 &&
+      time >= bound &&
+      time - bound <= 0.25 &&
+      bound > 0 &&
+      (!voiced(from) || voiced(from - 1))
+    ) {
+      let gap = from;
+      while (gap - from < Math.ceil(0.4 / hopSec) && voiced(gap)) gap++;
+      let attack = gap;
+      while (attack - from < limit && !voiced(attack)) attack++;
+      if (attack - gap >= Math.ceil(0.5 / hopSec) && voiced(attack)) {
+        let sustained = true;
+        for (let j = 1; j < sustain; j++) sustained &&= voiced(attack + j);
+        if (sustained && (attack + sustain) * hopSec <= opposite)
+          return Number((attack * hopSec).toFixed(3));
+      }
+    }
     let i = from;
     while (inside(i) && !voiced(i) && Math.abs(i - from) < limit) i += step;
     if (!inside(i) || !voiced(i)) return time;
