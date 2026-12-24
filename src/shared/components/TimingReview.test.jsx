@@ -112,3 +112,101 @@ it('does not extend the final line far into sustained trailing audio', () => {
   const rms = new Float32Array(100).fill(1, 10, 86);
   expect(reviewTiming([{ start: 1, end: 7, text: 'final line' }], { ...profile, rms })).toEqual([]);
 });
+
+const adjacent = [
+  { text: 'first', start: 0, end: 3 },
+  { text: 'second', start: 3, end: 8 },
+  { text: 'third', start: 8, end: 13 },
+];
+const connected = {
+  ...profile,
+  duration: 13,
+  rms: new Float32Array(130).fill(1).fill(0, 40, 47).fill(0, 90, 97),
+};
+
+it('moves shared boundaries in either direction and keeps relative word times valid', () => {
+  const lines = [{ ...adjacent[0], words: { timings: [[0, 3]] } }, adjacent[1]];
+  const changes = reviewTiming(lines, connected);
+  expect(changes.map((c) => [c.index, c.partner, c.after.start, c.after.end])).toEqual([
+    [0, 1, 0, 4],
+    [1, 0, 4.7, 9],
+  ]);
+  expect(changes[0].after.words.timings).toEqual([[0, 4]]);
+  const late = [
+    { ...adjacent[0], end: 5.5 },
+    { ...adjacent[1], start: 5.5 },
+  ];
+  expect(reviewTiming(late, connected).map((c) => [c.after.start, c.after.end])).toEqual([
+    [0, 4],
+    [4.7, 9],
+  ]);
+});
+
+it('avoids pairing different singers, malformed words, long segments or ambiguous gaps', () => {
+  const pair = (lines, p = connected) => reviewTiming(lines, p).some((c) => c.partner != null);
+  for (const override of [
+    { singer: 'B' },
+    { backup: true },
+    { words: { timings: [[0, 10]] } },
+    { end: 14 },
+  ]) {
+    expect(pair([adjacent[0], { ...adjacent[1], ...override }])).toBe(false);
+  }
+  const rms = connected.rms.slice().fill(0, 13, 20);
+  expect(pair(adjacent.slice(0, 2), { ...connected, rms })).toBe(false);
+  expect(pair(adjacent.slice(0, 2), { ...connected, rms: new Float32Array(130) })).toBe(false);
+});
+
+it('previews a shared transition, then undoes consecutive pairs in reverse order', () => {
+  const play = vi.fn();
+  const update = vi.fn();
+  function Editor() {
+    const [lines, setLines] = useState(adjacent);
+    return (
+      <TimingReview
+        lines={lines}
+        profile={connected}
+        onPlay={play}
+        onChange={(idx, change) => {
+          update(idx, change);
+          setLines((old) => old.map((l, i) => (i === idx ? change : l)));
+        }}
+      />
+    );
+  }
+  render(<Editor />);
+  fireEvent.click(screen.getByText('Check line timing'));
+  fireEvent.click(screen.getByText(/Hear the transition/));
+  expect(play).toHaveBeenCalledWith(2, 5.7);
+  expect(update).not.toHaveBeenCalled();
+  for (let n = 0; n < 2; n++) fireEvent.click(screen.getByText('Apply both lines'));
+  expect(update.mock.calls.map(([i]) => i)).toEqual([0, 1, 1, 2]);
+  for (let n = 0; n < 2; n++) fireEvent.click(screen.getByText(/Undo last/));
+  expect(update.mock.calls.slice(4).map(([i]) => i)).toEqual([1, 2, 0, 1]);
+  expect(update.mock.calls[7][1]).toBe(adjacent[1]);
+  expect(screen.queryByText(/Undo last/)).toBeNull();
+});
+
+it('never restores half of a pair after a manual edit', () => {
+  function Editor() {
+    const [lines, setLines] = useState(adjacent.slice(0, 2));
+    return (
+      <>
+        <button onClick={() => setLines((old) => [{ ...old[0], text: 'manual' }, old[1]])}>
+          Change first line
+        </button>
+        <TimingReview
+          lines={lines}
+          profile={connected}
+          onChange={(idx, change) => setLines((old) => old.map((l, i) => (i === idx ? change : l)))}
+        />
+      </>
+    );
+  }
+  render(<Editor />);
+  fireEvent.click(screen.getByText('Check line timing'));
+  fireEvent.click(screen.getByText('Apply both lines'));
+  expect(screen.getByText(/Undo last/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Change first line'));
+  expect(screen.queryByText(/Undo last/)).toBeNull();
+});
