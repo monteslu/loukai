@@ -1,4 +1,4 @@
-import { alignPhraseEdges } from './vocalSegmentation.js';
+import { alignPhraseEdges, vocalActivity } from './vocalSegmentation.js';
 
 // Keep only ten RMS values per second after the editor releases its AudioBuffer.
 export function vocalProfile(buffer) {
@@ -32,6 +32,89 @@ function retimeWords(line, start, end) {
   return { ...line.words, timings };
 }
 
+// An adjacent pair can share a timestamp in the middle of either phrase.
+// Only split across a sustained quiet interval with singing on both sides.
+function sharedBreaks({ rms, hopSec, silentFrac }) {
+  const voiced = vocalActivity(rms, silentFrac);
+  if (!voiced) return null;
+  const breaks = [];
+  let run = 0;
+  for (let i = 0; i < rms.length; ) {
+    if (voiced(i)) {
+      run++;
+      i++;
+      continue;
+    }
+    const gap = i;
+    while (i < rms.length && !voiced(i)) i++;
+    if (run * hopSec >= 0.3 && (i - gap) * hopSec >= 0.5) {
+      let attack = i;
+      while ((attack - i) * hopSec < 0.3 && voiced(attack)) attack++;
+      if ((attack - i) * hopSec >= 0.3)
+        breaks.push({
+          end: Number((gap * hopSec).toFixed(3)),
+          start: Number((i * hopSec).toFixed(3)),
+        });
+    }
+    run = 0;
+  }
+  return { breaks, voiced };
+}
+
+function safeLine(line) {
+  return (
+    !line.word_timing &&
+    !line.backup &&
+    !line.isBackup &&
+    !String(line.singer).startsWith('backup') &&
+    line.singer !== 'duet'
+  );
+}
+
+function splitSharedEdges(sorted, aligned, profile) {
+  const partners = new Map();
+  const activity = sharedBreaks(profile);
+  if (!activity) return partners;
+  const { breaks: gaps, voiced } = activity;
+  for (let i = 1; i < sorted.length; i++) {
+    const a = sorted[i - 1],
+      b = sorted[i];
+    // Long transcription segments may contain several phrases. Avoid
+    // stretching either one on the strength of one pause.
+    if (
+      a.end - a.start > 10 ||
+      b.end - b.start > 10 ||
+      !a.safe ||
+      !b.safe ||
+      a.singer !== b.singer ||
+      b.start - a.end > 0.05 ||
+      partners.has(i - 1)
+    )
+      continue;
+    // Require sustained vocal energy across the suspect cut. A true
+    // pause at the existing boundary must not move to another pause.
+    const frame = Math.round(b.start / profile.hopSec);
+    if (![frame - 2, frame - 1, frame, frame + 1].every(voiced)) continue;
+    const choices = gaps.filter(
+      ({ end, start }) =>
+        Math.abs(end - a.end) <= 2.5 &&
+        Math.abs(start - b.start) <= 2.5 &&
+        (end >= a.end + 0.25 || start <= b.start - 0.25) &&
+        end - a.start >= Math.max(1, a.text.trim().split(/\s+/).length / 8) &&
+        b.end - start >= Math.max(1, b.text.trim().split(/\s+/).length / 8)
+    );
+    if (choices.length !== 1) continue;
+    const { end, start } = choices[0];
+    if (a.words && !retimeWords(a, a.start, end)) continue;
+    if (b.words && !retimeWords(b, start, b.end)) continue;
+    aligned[i - 1] = { ...a, end };
+    aligned[i] = { ...b, start };
+    partners.set(i - 1, i);
+    partners.set(i, i - 1);
+  }
+  return partners;
+}
+
 export function reviewTiming(lines, profile) {
   // A mixed vocal stem cannot identify who is singing during a duet.
   const sorted = lines
@@ -51,25 +134,22 @@ export function reviewTiming(lines, profile) {
         l.text?.trim()
     )
     .sort((a, b) => a.start - b.start);
-  const aligned = alignPhraseEdges(sorted, profile.rms, { ...profile, reviewStarts: true });
+  const aligned = [...alignPhraseEdges(sorted, profile.rms, { ...profile, reviewStarts: true })];
   const suggestions = [];
   let previousEnd = 0;
   sorted.forEach((line, i) => {
     const overlap = previousEnd > line.start || sorted[i + 1]?.start < line.end;
     previousEnd = Math.max(previousEnd, line.end);
-    if (
-      line.word_timing ||
-      overlap ||
-      line.backup ||
-      line.isBackup ||
-      String(line.singer).startsWith('backup') ||
-      line.singer === 'duet'
-    )
-      return;
+    line.safe = !overlap && safeLine(line);
+  });
+  const partners = splitSharedEdges(sorted, aligned, profile);
+  sorted.forEach((line, i) => {
+    if (!line.safe) return;
     const { start } = aligned[i];
-    // A final sustained fade can be reverb or accompaniment bleed.
-    const end =
-      i === sorted.length - 1 && aligned[i].end > line.end + 1 ? line.end : aligned[i].end;
+    // A long release without another confirmed attack can be backing vocals.
+    const trailing = !partners.has(i) && (i === sorted.length - 1 || line.end - line.start >= 6);
+    const end = trailing && aligned[i].end > line.end + 1 ? line.end : aligned[i].end;
+    if (end - start < Math.max(1, line.text.trim().split(/\s+/).length / 8)) return;
     if (Math.max(Math.abs(start - line.start), Math.abs(end - line.end)) < 0.25) return;
     const original = lines[line.index];
     const updated = { ...original, start, end };
@@ -81,7 +161,12 @@ export function reviewTiming(lines, profile) {
       updated.words = retimeWords(line, start, end);
       if (!updated.words) return;
     }
-    suggestions.push({ index: line.index, before: line, after: updated });
+    suggestions.push({
+      index: line.index,
+      before: line,
+      after: updated,
+      partner: sorted[partners.get(i)]?.index,
+    });
   });
   return suggestions;
 }

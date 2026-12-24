@@ -207,6 +207,17 @@ export function snapToVocalEnergy(lines, rms, opts) {
   return out;
 }
 
+export function vocalActivity(rms, silentFrac) {
+  let peak = 0;
+  for (const v of rms) peak = Math.max(peak, v);
+  if (!peak) return null;
+  const threshold = peak * silentFrac;
+  // A single quiet 100 ms bin inside a note can be a consonant. Isolated
+  // spikes in a pause are not reliable evidence of another phrase.
+  const above = (i) => rms[i] > threshold;
+  return (i) => (above(i) ? above(i - 1) || above(i + 1) : above(i - 1) && above(i + 1));
+}
+
 // A longer move needs stronger evidence than the local half-second snap.
 // Follow the voice already inside this line out to a sustained pause.
 // Never jump across a pause to a different phrase, or borrow a neighbour's audio.
@@ -215,14 +226,8 @@ export function alignPhraseEdges(
   rms,
   { hopSec, silentFrac, duration, reviewStarts = false }
 ) {
-  let peak = 0;
-  for (const v of rms) peak = Math.max(peak, v);
-  if (!peak || !lines.length) return lines;
-  const threshold = peak * silentFrac;
-  // A single quiet 100 ms bin inside a note can be a consonant. Isolated
-  // spikes in a pause are not reliable evidence of another phrase.
-  const above = (i) => rms[i] > threshold;
-  const voiced = (i) => (above(i) ? above(i - 1) || above(i + 1) : above(i - 1) && above(i + 1));
+  const voiced = vocalActivity(rms, silentFrac);
+  if (!voiced || !lines.length) return lines;
   const maxShift = 2.5;
   const limit = Math.round(maxShift / hopSec);
   const pause = Math.ceil(0.7 / hopSec);
