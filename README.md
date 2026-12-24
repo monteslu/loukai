@@ -85,6 +85,7 @@ The first launch downloads Electron once into a per-user cache (`~/.cache/loukai
 - **Advanced Mixer**: Per-stem gain control, routing, and effects
 - **Preset Management**: Save and load mixer presets
 - **Lyrics Editor**: Edit lyrics line-by-line with timing adjustments
+  - In the Lyrics tab, choose **Check line timing** to compare current and suggested boundaries using the vocal stem. Apply individual suggestions and undo them before saving. For lines with word timings, applying also scales the word intervals to fit. The review skips overlapping lines, duets and backing parts.
 - **Song Metadata Editor**: Update title, artist, album, and other metadata
 
 ### Developer Features
