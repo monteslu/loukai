@@ -1,0 +1,10 @@
+{
+  "name": "loukai-sdl-tar",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.js",
+  "dependencies": {
+    "tar": "^8.2.0"
+  }
+}

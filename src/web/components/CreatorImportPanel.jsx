@@ -17,7 +17,7 @@ import { WHISPER_LANGUAGES } from '../../shared/creator/creatorAudio.js';
  * the desktop player's, or another admin's) shows live progress here.
  */
 
-const ONLINE_CREATOR_URL = 'https://karaoke-creator.loukai.com';
+const ONLINE_CREATOR_URL = 'https://creator.loukai.com';
 const AUDIO_ACCEPT = '.mp3,.wav,.flac,.ogg,.m4a,.aac,.aif,.aiff,.mp4,.mkv,.mov,.webm';
 
 export default function CreatorImportPanel({ bridge }) {

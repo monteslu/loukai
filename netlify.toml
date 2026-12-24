@@ -1,0 +1,16 @@
+# Standalone Creator. The desktop server has separate asset handling.
+[build]
+  command = "npm run build:creator-site"
+  publish = "src/offsite/dist"
+
+[build.environment]
+  NODE_VERSION = "24"
+  ELECTRON_SKIP_BINARY_DOWNLOAD = "1"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cross-Origin-Opener-Policy = "same-origin"
+    Cross-Origin-Embedder-Policy = "require-corp"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"

@@ -154,7 +154,7 @@ export default function WebGpuCreatorPanel() {
   }, []);
 
   useEffect(() => {
-    logEnd.current?.scrollIntoView({ behavior: 'smooth' });
+    logEnd.current?.scrollIntoView?.({ behavior: 'smooth' });
   }, [logLines]);
 
   // Is the htdemucs_ft 'best quality' ensemble installed? (not hosted yet — absent

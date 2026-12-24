@@ -71,7 +71,11 @@ export default function OffsiteCreator() {
   useEffect(() => {
     detectWebGpu().then((ok) => {
       setGpu(ok ? 'available' : 'unavailable');
-      log(ok ? 'WebGPU available ✓' : 'navigator.gpu unavailable — will use WASM (much slower)');
+      log(
+        ok
+          ? 'WebGPU available ✓'
+          : 'WebGPU unavailable — Stem MP4 playback and downloads are available'
+      );
     });
   }, []);
 
@@ -144,7 +148,7 @@ export default function OffsiteCreator() {
 
   async function run() {
     const file = selectedFileRef.current || fileRef.current?.files?.[0];
-    if (!file) return;
+    if (!file || gpu !== 'available') return;
     setStatus('separating');
     setError(null);
     setLyrics([]);
@@ -154,7 +158,7 @@ export default function OffsiteCreator() {
     try {
       log(`decoding ${file.name} …`);
       const audio = await decodeAudio(file);
-      const device = gpu === 'available' ? 'webgpu' : 'wasm';
+      const device = 'webgpu';
 
       // Compute runs in the creator WORKER (separation + Whisper + CREPE off the
       // UI thread); the runtime libs load inside it, their logs stream via onLog.
@@ -261,11 +265,17 @@ export default function OffsiteCreator() {
             {gpu === 'available'
               ? '⚡ WebGPU'
               : gpu === 'unavailable'
-                ? 'WASM (slower)'
+                ? 'Playback only'
                 : 'checking…'}
           </span>
         </header>
 
+        {gpu === 'unavailable' && (
+          <p role="status">
+            Creating new stems needs WebGPU. Try a browser with hardware acceleration enabled. You
+            can still open, play and download an existing Stem MP4 here.
+          </p>
+        )}
         <ErrorDisplay error={error} onDismiss={() => setError(null)} />
 
         {/* Drop zone */}
@@ -408,7 +418,11 @@ export default function OffsiteCreator() {
               </div>
             </details>
 
-            <button onClick={run} disabled={busy || !fileName} className={STYLES.btnPrimary}>
+            <button
+              onClick={run}
+              disabled={busy || !fileName || gpu !== 'available'}
+              className={STYLES.btnPrimary}
+            >
               {busy ? 'Working…' : 'Create Karaoke ⚡'}
             </button>
           </>

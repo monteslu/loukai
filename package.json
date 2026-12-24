@@ -30,7 +30,8 @@
     "prepare": "husky",
     "prepublishOnly": "npm run build:all",
     "pack:webgpu": "node scripts/pack-webgpu-assets.js",
-    "inspect:stem": "node scripts/inspect-stem.js"
+    "inspect:stem": "node scripts/inspect-stem.js",
+    "build:creator-site": "npm run vendor:webgpu && npm run build:offsite && node scripts/creator-site.mjs"
   },
   "keywords": [
     "karaoke",
@@ -67,6 +68,7 @@
     "postcss": "^8.5.6",
     "prettier": "^3.6.2",
     "tailwindcss": "^3.4.18",
+    "tar": "file:scripts/sdl-tar",
     "vite": "^7.3.6",
     "vitest": "^5.0.3"
   },
@@ -96,7 +98,6 @@
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1",
     "stem-mp4": "^0.5.0",
-    "tar": "^7.5.9",
     "ws": "^8.13.0",
     "yauzl": "^3.0.0",
     "yazl": "^3.3.1"
@@ -262,5 +263,10 @@
   "allowScripts": {
     "@kmamal/sdl": true,
     "esbuild": true
+  },
+  "overrides": {
+    "@kmamal/sdl": {
+      "tar": "$tar"
+    }
   }
 }

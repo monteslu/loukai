@@ -52,3 +52,6 @@ __pycache__/
 
 # Flathub asset archive built by scripts/pack-webgpu-assets.js (published to releases)
 webgpu-assets-*.tar.gz
+
+# Local Netlify folder
+.netlify

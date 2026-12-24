@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Set the lyric correction timeout in LLM settings. Each request defaults to five minutes. Slow local models can use a longer timeout.
+- [Browser Creator](https://creator.loukai.com/) can open a Stem MP4, preview the backing track and download the original file.
+
 ## [0.15.1] - 2026-09-30
 
 ### Added
