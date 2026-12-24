@@ -49,8 +49,9 @@ export function LineDetailCanvas({
     drawWaveformSegment(ctx, vocalsWaveform, lineStart, lineEnd, songDuration, width, height);
 
     // Draw word timing rectangles if available
-    if (selectedLine.word_timing && Array.isArray(selectedLine.word_timing)) {
-      drawWordRectangles(ctx, selectedLine.word_timing, lineDuration, width, height);
+    const wordTimings = selectedLine.words?.timings ?? selectedLine.word_timing;
+    if (Array.isArray(wordTimings) && wordTimings.every(Array.isArray)) {
+      drawWordRectangles(ctx, wordTimings, lineDuration, width, height);
     }
 
     // Draw playhead if playing and within this line's range

@@ -234,6 +234,48 @@ describe('editorService', () => {
       );
     });
 
+    it('preserves karaoke metadata and legacy backing parts during timing edits', async () => {
+      const existing = {
+        stems_karaoke_version: '1.0',
+        audio: { profile: 'STEMS-4', encoder_delay_samples: 1024, presets: [{ id: 'karaoke' }] },
+        timing: { reference: 'aligned_to_vocals', offset_sec: 0.15 },
+        meta: { vendor: 'test', corrections: { applied: [] } },
+        chords: [{ start: 0, label: 'fixture' }],
+      };
+      Atoms.readKaraAtomBuffer.mockReturnValue(existing);
+      const lyrics = [
+        {
+          start: 0,
+          startTimeSec: 2,
+          end: 3,
+          text: 'one two',
+          words: {
+            timings: [
+              [0, 1],
+              [1, 3],
+            ],
+          },
+          _id: 'temp',
+        },
+        { start: 1, end: 2, text: 'three', backup: true },
+      ];
+      await editorService.saveSong('/music/test.stem.mp4', {
+        format: 'stem-mp4',
+        metadata: { suggestions: [] },
+        lyrics,
+        chords: [],
+      });
+      const saved = Atoms.writeKaraAtomBuffer.mock.calls[0][1];
+      expect(saved).toMatchObject({
+        ...existing,
+        chords: [],
+        meta: { ...existing.meta, corrections: { applied: [], missing_lines_suggested: [] } },
+        lines: [{ start: 0, end: 3, words: lyrics[0].words }, lyrics[1]],
+      });
+      expect(saved.lines[0]).not.toHaveProperty('_id');
+      expect(existing.meta.corrections).toEqual({ applied: [] });
+    });
+
     it('should write the musical key atom when the key changes', async () => {
       const updates = {
         format: 'stem-mp4',

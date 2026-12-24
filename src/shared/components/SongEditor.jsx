@@ -12,6 +12,8 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { getFormatIcon, isStemMp4Format } from '../formatUtils.js';
+import { vocalProfile } from '../creator/reviewTiming.js';
+import { TimingReview } from './TimingReview.jsx';
 import { LyricsEditorCanvas } from './LyricsEditorCanvas.jsx';
 import { LineDetailCanvas } from './LineDetailCanvas.jsx';
 import { LyricLine } from './LyricLine.jsx';
@@ -70,6 +72,8 @@ export function SongEditor({ bridge }) {
   const [playingLineEndTime, setPlayingLineEndTime] = useState(null);
 
   // Waveform visualization
+  const [profile, setProfile] = useState(null);
+  const analysisId = useRef(0);
   const [vocalsWaveform, setVocalsWaveform] = useState(null);
 
   // Animation frame ref for smooth playhead
@@ -369,6 +373,9 @@ export function SongEditor({ bridge }) {
       const result = await bridge.loadSongForEditing(song.path);
 
       if (result.success) {
+        analysisId.current++;
+        setProfile(null);
+        setVocalsWaveform(null);
         setLoadedSong(song);
         setSongData(result.data);
 
@@ -508,7 +515,7 @@ export function SongEditor({ bridge }) {
       if (vocalsElement) {
         setupAudioPlaybackMonitoring(vocalsElement.audio);
         // Pass both audio element and raw data (if available)
-        analyzeVocalsWaveform(vocalsElement.audio, vocalsFile?.audioData);
+        analyzeVocalsWaveform(vocalsElement.audio, vocalsFile?.audioData, true);
       } else if (elements[0]) {
         // Fallback to first track if no vocals
         setupAudioPlaybackMonitoring(elements[0].audio);
@@ -561,7 +568,9 @@ export function SongEditor({ bridge }) {
   }, [currentPosition, playingLineEndTime, audioElements]);
 
   // Analyze vocals waveform
-  const analyzeVocalsWaveform = async (audioElement, rawAudioData) => {
+  const analyzeVocalsWaveform = async (audioElement, rawAudioData, isVocal = false) => {
+    const id = analysisId.current;
+    let tempContext;
     try {
       let arrayBuffer;
 
@@ -589,9 +598,11 @@ export function SongEditor({ bridge }) {
       }
 
       // Create temporary audio context for analysis
-      const tempContext = new (window.AudioContext || window.webkitAudioContext)();
+      tempContext = new (window.AudioContext || window.webkitAudioContext)();
       const audioBuffer = await tempContext.decodeAudioData(arrayBuffer);
 
+      if (id !== analysisId.current) return;
+      if (isVocal) setProfile(vocalProfile(audioBuffer));
       // Get channel data
       const channelData = audioBuffer.getChannelData(0);
       const targetSamples = 3800;
@@ -613,11 +624,12 @@ export function SongEditor({ bridge }) {
       }
 
       setVocalsWaveform(waveform);
-      tempContext.close();
 
       console.log('✅ Waveform analysis complete');
     } catch (error) {
       console.error('Failed to analyze waveform:', error);
+    } finally {
+      tempContext?.close();
     }
   };
 
@@ -925,6 +937,8 @@ export function SongEditor({ bridge }) {
 
   // Close editor
   const handleClose = () => {
+    analysisId.current++;
+    setProfile(null);
     setLoadedSong(null);
     setSongData(null);
     setMetadata({
@@ -1396,6 +1410,16 @@ export function SongEditor({ bridge }) {
 
               {/* Scrollable container for lyrics and corrections */}
               <div className="flex-1 overflow-y-auto overflow-x-hidden min-h-0">
+                {profile && lyricsData.length > 0 && (
+                  <TimingReview
+                    key={loadedSong.path}
+                    lines={lyricsData}
+                    profile={profile}
+                    onPlay={handlePlayLineSection}
+                    onChange={handleLineUpdate}
+                    saving={isSaving}
+                  />
+                )}
                 {/* Lyrics lines */}
                 <div className="flex flex-col gap-0 p-3 overflow-y-auto flex-1">
                   {lyricsData && lyricsData.length > 0 ? (
