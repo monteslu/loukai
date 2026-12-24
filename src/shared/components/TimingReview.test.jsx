@@ -129,7 +129,7 @@ it('moves shared boundaries in either direction and keeps relative word times va
   const changes = reviewTiming(lines, connected);
   expect(changes.map((c) => [c.index, c.partner, c.after.start, c.after.end])).toEqual([
     [0, 1, 0, 4],
-    [1, 0, 4.7, 8],
+    [1, 0, 4.7, 9],
   ]);
   expect(changes[0].after.words.timings).toEqual([[0, 4]]);
   const late = [
@@ -138,7 +138,7 @@ it('moves shared boundaries in either direction and keeps relative word times va
   ];
   expect(reviewTiming(late, connected).map((c) => [c.after.start, c.after.end])).toEqual([
     [0, 4],
-    [4.7, 8],
+    [4.7, 9],
   ]);
 });
 

@@ -71,6 +71,10 @@ function safeLine(line) {
   );
 }
 
+function minimumDuration(line) {
+  return Math.max(1, line.text.trim().split(/\s+/).length / 8);
+}
+
 function splitSharedEdges(sorted, aligned, profile) {
   const partners = new Map();
   const activity = sharedBreaks(profile);
@@ -100,15 +104,19 @@ function splitSharedEdges(sorted, aligned, profile) {
         Math.abs(end - a.end) <= 2.5 &&
         Math.abs(start - b.start) <= 2.5 &&
         (end >= a.end + 0.25 || start <= b.start - 0.25) &&
-        end - a.start >= Math.max(1, a.text.trim().split(/\s+/).length / 8) &&
-        b.end - start >= Math.max(1, b.text.trim().split(/\s+/).length / 8)
+        end - a.start >= minimumDuration(a) &&
+        b.end - start >= minimumDuration(b)
     );
     if (choices.length !== 1) continue;
     const { end, start } = choices[0];
-    if (a.words && !retimeWords(a, a.start, end)) continue;
-    if (b.words && !retimeWords(b, start, b.end)) continue;
-    aligned[i - 1] = { ...a, end };
-    aligned[i] = { ...b, start };
+    // Keep independent corrections to the outer edges of the pair.
+    const left = aligned[i - 1].start;
+    const right = aligned[i].end;
+    if (end - left < minimumDuration(a) || right - start < minimumDuration(b)) continue;
+    if (a.words && !retimeWords(a, left, end)) continue;
+    if (b.words && !retimeWords(b, start, right)) continue;
+    aligned[i - 1] = { ...a, start: left, end };
+    aligned[i] = { ...b, start, end: right };
     partners.set(i - 1, i);
     partners.set(i, i - 1);
   }
@@ -142,14 +150,17 @@ export function reviewTiming(lines, profile) {
     previousEnd = Math.max(previousEnd, line.end);
     line.safe = !overlap && safeLine(line);
   });
+  // A long release without another confirmed attack can be backing vocals.
+  aligned.forEach(({ end }, i) => {
+    const line = sorted[i];
+    if ((i === sorted.length - 1 || line.end - line.start >= 6) && end > line.end + 1)
+      aligned[i] = { ...aligned[i], end: line.end };
+  });
   const partners = splitSharedEdges(sorted, aligned, profile);
   sorted.forEach((line, i) => {
     if (!line.safe) return;
-    const { start } = aligned[i];
-    // A long release without another confirmed attack can be backing vocals.
-    const trailing = !partners.has(i) && (i === sorted.length - 1 || line.end - line.start >= 6);
-    const end = trailing && aligned[i].end > line.end + 1 ? line.end : aligned[i].end;
-    if (end - start < Math.max(1, line.text.trim().split(/\s+/).length / 8)) return;
+    const { start, end } = aligned[i];
+    if (end - start < minimumDuration(line)) return;
     if (Math.max(Math.abs(start - line.start), Math.abs(end - line.end)) < 0.25) return;
     const original = lines[line.index];
     const updated = { ...original, start, end };
