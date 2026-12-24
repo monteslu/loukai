@@ -145,3 +145,40 @@ describe('createKaraoke', () => {
     expect(onLog).toHaveBeenCalled();
   });
 });
+
+it('aligns each segment before the silence filter can discard its first or last word', async () => {
+  const audio = fakeAudio();
+  // Two phrases close enough to share one Whisper window beginning at 9.4 s.
+  for (const channel of [audio.left, audio.right]) channel.fill(0, 14 * 16000, 16 * 16000);
+  const libs = fakeLibs(async () => ({
+    chunks: [
+      { text: 'one two three four', timestamp: [2.6, 6.6] },
+      { text: 'five six seven eight', timestamp: [6.6, 8.6] },
+    ],
+  }));
+  const result = await createKaraoke({ audio, stems: { vocals: audio } }, baseOpts, libs);
+  expect(result.lyrics.lines.map(({ start, end, text }) => [start, end, text])).toEqual([
+    [10, 14, 'one two three four'],
+    [16, 20, 'five six seven eight'],
+  ]);
+  expect(result.lyrics.words).toHaveLength(8);
+});
+
+it('corrects a grouped word-mode line without moving the interior word timestamps', async () => {
+  const audio = fakeAudio();
+  const libs = fakeLibs(async () => ({
+    chunks: [
+      { text: 'first', timestamp: [2.6, 4.1] },
+      { text: 'second', timestamp: [4.1, 5.6] },
+      { text: 'third', timestamp: [5.6, 7.1] },
+      { text: 'fourth', timestamp: [7.1, 8.6] },
+    ],
+  }));
+  const { lyrics } = await createKaraoke(
+    { audio, stems: { vocals: audio } },
+    { ...baseOpts, timestampMode: 'word' },
+    libs
+  );
+  expect(lyrics.lines[0]).toMatchObject({ start: 10, end: 20 });
+  expect(lyrics.words[1].start).toBeCloseTo(13.5);
+});

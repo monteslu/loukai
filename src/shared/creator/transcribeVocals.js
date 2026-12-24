@@ -25,7 +25,7 @@
  *     harder on the noise floor.
  */
 
-import { planVocalSegments } from './vocalSegmentation.js';
+import { alignPhraseEdges, planVocalSegments } from './vocalSegmentation.js';
 import { groupWordsIntoLines, cullOutroThanks } from './creatorAudio.js';
 import { WasmStemsDsp } from './demucs/stemsdsp.js';
 
@@ -461,9 +461,18 @@ export async function transcribeVocals(input, opts = {}, emit = {}) {
   let words = out.chunks || [];
   if (!useWordTs) {
     const expanded = [];
-    for (const seg of words) {
-      const [s, e] = seg.timestamp || [seg.start, seg.end];
-      const toks = (seg.text || '').trim().split(/\s+/).filter(Boolean);
+    // Correct silence before interpolation. Otherwise the first/last words
+    // can land entirely in a pause and get removed by the silence filter.
+    const segments = words.map(({ text, timestamp: [start, end] }) => ({ text, start, end }));
+    const aligned = legacy
+      ? segments
+      : alignPhraseEdges(segments, rms, {
+          hopSec: WIN_SEC,
+          silentFrac: SILENT_FRAC,
+          duration,
+        });
+    for (const { text, start: s, end: e } of aligned) {
+      const toks = (text || '').trim().split(/\s+/).filter(Boolean);
       if (s == null || !toks.length) continue;
       const dur = (e ?? s) - s;
       const step = toks.length > 0 ? dur / toks.length : 0;

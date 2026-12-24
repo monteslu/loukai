@@ -15,7 +15,7 @@
  *   duration, lyrics:{lines, words}, key, pitch, timing }.
  */
 
-import { snapToVocalEnergy } from './vocalSegmentation.js';
+import { alignPhraseEdges, snapToVocalEnergy } from './vocalSegmentation.js';
 import { detectChords } from './chordDetect.js';
 import { groupWordsIntoLines } from './creatorAudio.js';
 import { transcribeVocals } from './transcribeVocals.js';
@@ -403,11 +403,22 @@ export async function createKaraoke(
     ? groupWordsIntoLines(words, { duration: audio.duration })
     : [{ text: (out.text || '').trim(), start: 0, end: audio.duration }];
   const droppedMark = lines.dropped;
+  // In word mode an isolated token is too short to establish a phrase.
+  // Wait for grouping before looking for a surrounding pause.
+  if (timestampMode === 'word') {
+    lines = alignPhraseEdges(lines, rms, {
+      hopSec: WIN_SEC,
+      silentFrac: SILENT_FRAC,
+      duration: audio.duration,
+    });
+  }
   lines = snapToVocalEnergy(lines, rms, {
     hopSec: WIN_SEC,
     searchSec: 0.5,
     silentFrac: SILENT_FRAC,
   });
+  // The final RMS bin may cover only a fraction of a hop.
+  for (const line of lines) line.end = Math.min(line.end, audio.duration);
   if (droppedMark) lines.dropped = droppedMark;
 
   // Non-overlap (single-speaker invariant)

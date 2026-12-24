@@ -411,7 +411,10 @@ export class KaraokeRenderer {
     return enabledData
       .map((line, index) => {
         if (typeof line === 'object' && line !== null) {
-          const words = this.parseWordsFromLine(line);
+          const startTime =
+            line.start ?? line.time ?? line.start_time ?? line.startTime ?? index * 3;
+          const endTime = line.end ?? line.end_time ?? line.endTime ?? startTime + 3;
+          const words = this.parseWordsFromLine(line, startTime, endTime);
           const text = line.text || line.lyrics || line.content || line.lyric || '';
           // Support new singer field format (backup, backup:PA, B, duet, etc.)
           // Falls back to legacy backup boolean for compatibility
@@ -419,8 +422,8 @@ export class KaraokeRenderer {
           const isBackup = singer?.startsWith('backup') || false;
           return {
             id: index,
-            startTime: line.start || line.time || line.start_time || index * 3,
-            endTime: line.end || line.end_time || (line.start || line.time || index * 3) + 3,
+            startTime,
+            endTime,
             text: text,
             words: words,
             singer: singer, // New: singer field (null, 'A', 'B', 'backup', 'backup:PA', 'duet')
@@ -443,21 +446,48 @@ export class KaraokeRenderer {
       .filter((line) => line.text.trim().length > 0);
   }
 
-  parseWordsFromLine(line) {
+  parseWordsFromLine(
+    line,
+    startTime = line.start ?? line.time ?? line.start_time ?? line.startTime ?? 0,
+    endTime = line.end ?? line.end_time ?? line.endTime ?? startTime + 3
+  ) {
     // If the line has word-level timing data, use it
     if (line.words && Array.isArray(line.words)) {
       return line.words.map((word) => ({
         text: word.t || word.text || word.word || '', // word.word for Whisper output
-        startTime: word.s || word.start || word.startTime || 0,
-        endTime: word.e || word.end || word.endTime || 0,
+        startTime: word.s ?? word.start ?? word.startTime ?? 0,
+        endTime: word.e ?? word.end ?? word.endTime ?? 0,
       }));
     }
 
-    // Otherwise estimate word timing
     const text = line.text || line.lyrics || line.content || line.lyric || '';
-    const startTime = line.start || line.time || line.start_time || 0;
-    const endTime = line.end || line.end_time || startTime + 3;
     const duration = endTime - startTime;
+    // Stem MP4 stores word intervals relative to the line. A text edit can
+    // invalidate them, so fall back to the entire line as a unit.
+    const timings = line.words?.timings;
+    if (Array.isArray(timings)) {
+      const tokens = text.trim().split(/\s+/);
+      if (
+        tokens.length === timings.length &&
+        timings.every(
+          (span, i) =>
+            Array.isArray(span) &&
+            Number.isFinite(span[0]) &&
+            Number.isFinite(span[1]) &&
+            span[0] >= 0 &&
+            span[0] < duration &&
+            span[1] > span[0] &&
+            span[1] <= duration + 0.001 &&
+            (!i || span[0] >= timings[i - 1][0])
+        )
+      ) {
+        return tokens.map((token, i) => ({
+          text: token,
+          startTime: startTime + timings[i][0],
+          endTime: Math.min(endTime, startTime + timings[i][1]),
+        }));
+      }
+    }
 
     return this.estimateWordTiming(text, startTime, duration);
   }
